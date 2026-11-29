@@ -34,10 +34,18 @@ const val ACTION_DONE = "com.ritmo.app.DONE"
 object Scheduler {
     private fun code(id: Long) = (id xor (id ushr 32)).toInt()
 
-    /** Próxima vez que debe sonar, estrictamente después de [from]. */
-    fun nextTrigger(a: Alarm, from: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+    /** Próxima vez que debe sonar, estrictamente después de [from]; null si ya pasó. */
+    fun nextTrigger(a: Alarm, from: LocalDateTime = LocalDateTime.now()): LocalDateTime? {
+        if (a.days.isEmpty()) {
+            val d = a.date
+            if (d != null) {
+                val t = java.time.LocalDate.ofEpochDay(d).atTime(a.hour, a.minute)
+                return if (t.isAfter(from)) t else null
+            }
+            val base = from.toLocalDate().atTime(a.hour, a.minute)
+            return if (base.isAfter(from)) base else base.plusDays(1)
+        }
         val base = from.toLocalDate().atTime(a.hour, a.minute)
-        if (a.days.isEmpty()) return if (base.isAfter(from)) base else base.plusDays(1)
         for (i in 0..7) {
             val c = base.plusDays(i.toLong())
             if (c.dayOfWeek.value in a.days && c.isAfter(from)) return c
@@ -70,8 +78,9 @@ object Scheduler {
     }
 
     fun schedule(ctx: Context, a: Alarm, from: LocalDateTime = LocalDateTime.now()) {
-        if (!a.enabled) { cancel(ctx, a); return }
-        val t = nextTrigger(a, from).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val next = if (a.enabled) nextTrigger(a, from) else null
+        if (next == null) { cancel(ctx, a); return }
+        val t = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         setAt(ctx, t, pending(ctx, a.id, code(a.id)))
     }
 
@@ -158,13 +167,13 @@ class AlarmService : Service() {
         val alarm = if (test) null else Repo.find(id)
         val title = alarm?.title?.ifBlank { "Alarma" } ?: "Prueba de alarma"
 
-        startForegroundNow(title, alarm?.timeText ?: "")
+        startForegroundNow(title, alarm?.timeText ?: "", alarm?.challenge == true)
         if (!test && alarm == null) { stopSelf(); return }
         Repo.ringingId = id
 
         // Deja lista la próxima vez que debe sonar.
         if (alarm != null) {
-            if (alarm.days.isEmpty()) Repo.replace(alarm.copy(enabled = false))
+            if (alarm.days.isEmpty() && alarm.date == null) Repo.replace(alarm.copy(enabled = false))
             else Scheduler.schedule(this, alarm, LocalDateTime.now().plusMinutes(1))
         }
 
@@ -174,7 +183,7 @@ class AlarmService : Service() {
         handler.postDelayed({ AlarmActions.stop(this) }, 10 * 60_000L)
     }
 
-    private fun startForegroundNow(title: String, time: String) {
+    private fun startForegroundNow(title: String, time: String, challenge: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel("alarmas", "Alarmas", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -196,10 +205,16 @@ class AlarmService : Service() {
         val done = PendingIntent.getBroadcast(
             this, 3, Intent(this, ActionReceiver::class.java).setAction(ACTION_DONE), flags,
         )
-        val n = NotificationCompat.Builder(this, "alarmas")
+        val b = NotificationCompat.Builder(this, "alarmas")
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setContentTitle(title)
-            .setContentText(if (time.isNotEmpty()) "Son las $time" else "Así sonará tu alarma")
+            .setContentText(
+                when {
+                    challenge -> "Abre la alarma y resuelve la suma para apagarla"
+                    time.isNotEmpty() -> "Son las $time"
+                    else -> "Así sonará tu alarma"
+                },
+            )
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -207,8 +222,8 @@ class AlarmService : Service() {
             .setFullScreenIntent(full, true)
             .setContentIntent(full)
             .addAction(0, "Posponer ${Repo.settings.snooze} min", snooze)
-            .addAction(0, "¡Hecho!", done)
-            .build()
+        if (!challenge) b.addAction(0, "¡Hecho!", done)
+        val n = b.build()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {

@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
+import java.time.temporal.TemporalAdjusters
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -64,7 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Tab { Hoy, Rutinas, Sonidos, Ajustes }
+enum class Tab { Hoy, Calendario, Sonidos, Ajustes, Rutinas }
 
 val Es: Locale = Locale("es")
 
@@ -83,15 +85,16 @@ fun RitmoApp() {
             isAppearanceLightNavigationBars = !dark
         }
     }
-    RitmoTheme(dark) {
+    RitmoTheme(dark, Repo.settings.accent) {
         val c = LocalR.current
         var tab by rememberSaveable { mutableStateOf(Tab.Hoy) }
         var editing by remember { mutableStateOf<Alarm?>(null) }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             when (tab) {
-                Tab.Hoy -> HomeScreen(onEdit = { editing = it })
-                Tab.Rutinas -> RoutinesScreen(onEdit = { editing = it })
+                Tab.Hoy -> HomeScreen(onEdit = { editing = it }, onSeeAll = { tab = Tab.Rutinas })
+                Tab.Calendario -> CalendarScreen(onEdit = { editing = it }, onAdd = { editing = Alarm.new(it) })
+                Tab.Rutinas -> RoutinesScreen(onEdit = { editing = it }, onBack = { tab = Tab.Hoy })
                 Tab.Sonidos -> SoundsScreen()
                 Tab.Ajustes -> SettingsScreen()
             }
@@ -110,6 +113,7 @@ fun RitmoApp() {
             }
         }
         BackHandler(enabled = editing != null) { editing = null }
+        BackHandler(enabled = editing == null && tab != Tab.Hoy) { tab = Tab.Hoy }
     }
 }
 
@@ -130,8 +134,8 @@ fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Mod
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavItem(Ic.home, "Hoy", tab == Tab.Hoy) { onTab(Tab.Hoy) }
-            NavItem(Ic.list, "Rutinas", tab == Tab.Rutinas) { onTab(Tab.Rutinas) }
+            NavItem(Ic.home, "Hoy", tab == Tab.Hoy || tab == Tab.Rutinas) { onTab(Tab.Hoy) }
+            NavItem(Ic.calendar, "Calendario", tab == Tab.Calendario) { onTab(Tab.Calendario) }
             Spacer(Modifier.width(58.dp))
             NavItem(Ic.music, "Sonidos", tab == Tab.Sonidos) { onTab(Tab.Sonidos) }
             NavItem(Ic.sliders, "Ajustes", tab == Tab.Ajustes) { onTab(Tab.Ajustes) }
@@ -169,7 +173,8 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 
 // ---------- Hoy ----------
 
-fun untilText(now: LocalDateTime, t: LocalDateTime): String {
+fun untilText(now: LocalDateTime, t: LocalDateTime?): String {
+    if (t == null) return "ya pasó"
     val m = Duration.between(now, t).toMinutes().coerceAtLeast(0)
     val d = m / 1440
     val h = (m % 1440) / 60
@@ -190,21 +195,25 @@ fun rememberNow(): LocalDateTime {
     return now
 }
 
+fun weekStart(day: LocalDate): LocalDate =
+    if (Repo.settings.weekStartsSunday) day.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+    else day.with(DayOfWeek.MONDAY)
+
 @Composable
-fun HomeScreen(onEdit: (Alarm) -> Unit) {
+fun HomeScreen(onEdit: (Alarm) -> Unit, onSeeAll: () -> Unit) {
     val c = LocalR.current
     val now = rememberNow()
     val today = now.toLocalDate()
     var selected by remember { mutableStateOf(today) }
-    val monday = today.with(DayOfWeek.MONDAY)
+    val first = weekStart(today)
 
-    val alarms = Repo.alarms
-    val todays = alarms.filter { it.days.isEmpty() || today.dayOfWeek.value in it.days }
-    val doneCount = todays.count { it.isDoneOn(today) }
-    val shown = alarms.filter { it.days.isEmpty() || selected.dayOfWeek.value in it.days }
-    val next = alarms.filter { it.enabled }
-        .map { it to Scheduler.nextTrigger(it, now) }
+    val todayStats = Repo.statsOn(today)
+    val shown = Repo.alarmsOn(selected)
+    val next = Repo.alarms.filter { it.enabled }
+        .mapNotNull { a -> Scheduler.nextTrigger(a, now)?.let { a to it } }
         .minByOrNull { it.second }
+    val streak = Repo.streak(today)
+    val name = Repo.settings.userName.trim()
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -217,37 +226,58 @@ fun HomeScreen(onEdit: (Alarm) -> Unit) {
             item {
                 val greet = when (now.hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
                 val date = today.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Es)).replaceFirstChar { it.uppercase() }
-                Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp)) {
-                    T(date, 13, FontWeight.SemiBold, c.muted, spacing = 0.02f)
-                    Spacer(Modifier.height(4.dp))
-                    T(greet, 30, FontWeight.ExtraBold, spacing = -0.03f)
+                Row(
+                    Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        T(date, 13, FontWeight.SemiBold, c.muted, spacing = 0.02f)
+                        Spacer(Modifier.height(4.dp))
+                        T(if (name.isEmpty()) greet else "$greet, $name", 28, FontWeight.ExtraBold, spacing = -0.03f, maxLines = 2)
+                    }
+                    Row(
+                        Modifier.clip(CircleShape).background(c.card).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Ic.flame, "Racha", tint = if (streak > 0) Color(0xFFE8833A) else c.muted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        T("$streak", 15, FontWeight.ExtraBold)
+                    }
                 }
             }
-            item { HeroCard(todays.size, doneCount, next, now) }
+            item { HeroCard(todayStats, next, now) }
             item {
                 Row(
                     Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val letters = listOf("L", "M", "M", "J", "V", "S", "D")
                     for (i in 0..6) {
-                        val d = monday.plusDays(i.toLong())
+                        val d = first.plusDays(i.toLong())
                         val sel = d == selected
+                        val s = Repo.statsOn(d)
                         Column(
                             Modifier
                                 .weight(1f)
-                                .height(64.dp)
+                                .height(70.dp)
                                 .then(if (sel && !c.dark) Modifier.shadow(10.dp, RoundedCornerShape(18.dp)) else Modifier)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(if (sel) (if (c.dark) Color(0xFF8E8BFF) else c.text) else c.card)
+                                .background(if (sel) (if (c.dark) c.highlight else c.text) else c.card)
                                 .clickable { selected = d },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
                             val fg = if (sel) (if (c.dark) Color(0xFF121118) else Color.White) else c.text
-                            T(letters[i], 11, FontWeight.SemiBold, fg.copy(alpha = 0.7f))
-                            Spacer(Modifier.height(4.dp))
+                            val letter = d.format(DateTimeFormatter.ofPattern("EEEEE", Es)).uppercase()
+                            T(letter, 11, FontWeight.SemiBold, fg.copy(alpha = 0.7f))
+                            Spacer(Modifier.height(3.dp))
                             T(d.dayOfMonth.toString(), 16, FontWeight.ExtraBold, fg)
+                            Spacer(Modifier.height(4.dp))
+                            val dot = when {
+                                d.isAfter(today) || s.total == 0 -> Color.Transparent
+                                s.complete -> if (sel) fg else c.accentInk
+                                else -> fg.copy(alpha = 0.3f)
+                            }
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(dot))
                         }
                     }
                 }
@@ -255,18 +285,22 @@ fun HomeScreen(onEdit: (Alarm) -> Unit) {
             item {
                 val label = if (selected == today) "Tu rutina de hoy"
                 else "Rutina del " + selected.format(DateTimeFormatter.ofPattern("EEEE d", Es))
-                T(label, 19, FontWeight.ExtraBold, spacing = -0.02f,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 12.dp))
+                Row(
+                    Modifier.padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T(label, 19, FontWeight.ExtraBold, spacing = -0.02f, modifier = Modifier.weight(1f))
+                    T("Ver todas", 13, FontWeight.Bold, c.accentInk,
+                        modifier = Modifier.clip(CircleShape).clickable(onClick = onSeeAll).padding(horizontal = 8.dp, vertical = 6.dp))
+                }
             }
             if (shown.isEmpty()) {
                 item { EmptyState("Nada programado para este día", "Toca + para añadir algo a tu rutina") }
             }
             items(shown, key = { it.id }) { a ->
-                val isNext = next?.first?.id == a.id && selected == today
                 AlarmRow(
-                    a, showDone = selected == today && a.isDoneOn(today), highlight = isNext,
+                    a, day = selected, highlight = next?.first?.id == a.id && selected == today,
                     onClick = { onEdit(a) },
-                    onDone = { Repo.setDone(a.id, !a.isDoneOn(today)) },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
                 )
             }
@@ -275,11 +309,12 @@ fun HomeScreen(onEdit: (Alarm) -> Unit) {
 }
 
 @Composable
-private fun HeroCard(total: Int, done: Int, next: Pair<Alarm, LocalDateTime>?, now: LocalDateTime) {
+private fun HeroCard(stats: DayStats, next: Pair<Alarm, LocalDateTime>?, now: LocalDateTime) {
     val c = LocalR.current
+    val p by androidx.compose.animation.core.animateFloatAsState(stats.ratio, label = "anillo")
     Row(
         Modifier
-            .padding(start = 20.dp, end = 20.dp, top = 24.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 22.dp)
             .fillMaxWidth()
             .shadow(20.dp, RoundedCornerShape(28.dp), spotColor = Color(0x551C1B22))
             .clip(RoundedCornerShape(28.dp))
@@ -289,7 +324,6 @@ private fun HeroCard(total: Int, done: Int, next: Pair<Alarm, LocalDateTime>?, n
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-            val p = if (total == 0) 0f else done.toFloat() / total
             Canvas(Modifier.fillMaxSize()) {
                 val sw = 9.dp.toPx()
                 val tl = Offset(sw / 2, sw / 2)
@@ -298,8 +332,8 @@ private fun HeroCard(total: Int, done: Int, next: Pair<Alarm, LocalDateTime>?, n
                 if (p > 0f) drawArc(c.highlight, -90f, 360f * p, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T("$done/$total", 24, FontWeight.ExtraBold, c.heroText, spacing = -0.02f)
-                T("hechas", 11, FontWeight.SemiBold, c.heroMuted)
+                T("${stats.done}/${stats.total}", 24, FontWeight.ExtraBold, c.heroText, spacing = -0.02f)
+                T(if (stats.complete) "¡listo!" else "hechas", 11, FontWeight.SemiBold, c.heroMuted)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -337,50 +371,71 @@ fun EmptyState(title: String, sub: String) {
     }
 }
 
+fun daysText(a: Alarm): String = when {
+    a.days.isEmpty() && a.date != null ->
+        LocalDate.ofEpochDay(a.date).format(DateTimeFormatter.ofPattern("EEE d 'de' MMM", Es))
+    a.days.isEmpty() -> "Una vez"
+    else -> daysText(a.days)
+}
+
 fun daysText(days: Set<Int>): String = when {
-    days.isEmpty() -> "Una vez"
+    days.isEmpty() -> "Solo una fecha"
     days.size == 7 -> "Todos los días"
     days == setOf(1, 2, 3, 4, 5) -> "Lunes a viernes"
     days == setOf(6, 7) -> "Fines de semana"
     else -> days.sorted().joinToString(" ") { listOf("L", "M", "X", "J", "V", "S", "D")[it - 1] }
 }
 
+/**
+ * Fila de una alarma. Si [day] es hoy o un día pasado, el botón de la derecha marca la tarea como hecha;
+ * si es futuro (o null) muestra el interruptor para activarla.
+ */
 @Composable
 fun AlarmRow(
-    a: Alarm, showDone: Boolean, highlight: Boolean, onClick: () -> Unit, onDone: () -> Unit,
+    a: Alarm, day: LocalDate?, highlight: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, subtitle: String? = null,
 ) {
     val c = LocalR.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val shape = RoundedCornerShape(22.dp)
+    val checkable = day != null && !day.isAfter(LocalDate.now())
+    val done = day != null && a.isDoneOn(day)
     Row(
         modifier
             .fillMaxWidth()
             .then(
-                if (highlight) Modifier.shadow(14.dp, shape, spotColor = Color(0x555B5BD6))
+                if (highlight) Modifier.shadow(14.dp, shape, spotColor = c.accent)
                     .background(c.highlight, shape).padding(2.dp)
                 else Modifier,
             )
             .card(c, if (highlight) 20.dp else 22.dp, elevated = !highlight)
             .clickable(onClick = onClick)
-            .alpha(if (showDone) 0.55f else if (!a.enabled) 0.8f else 1f)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        CategoryTile(a.category)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.alpha(if (done) 0.5f else 1f)) { CategoryTile(a.category) }
+        Column(Modifier.weight(1f).alpha(if (done) 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             T(
                 a.title.ifBlank { "Alarma" }, 15, FontWeight.Bold, maxLines = 1,
-                decoration = if (showDone) TextDecoration.LineThrough else null,
+                decoration = if (done) TextDecoration.LineThrough else null,
             )
-            T(subtitle ?: "${a.timeText} · ${a.soundName ?: "Sonido general"}", 12, color = c.muted, maxLines = 1)
+            val sub = subtitle ?: buildString {
+                append(a.timeText)
+                if (!a.enabled) append(" · Apagada")
+                else append(" · ").append(a.soundName ?: "Sonido general")
+            }
+            T(sub, 12, color = c.muted, maxLines = 1)
+            if (a.note.isNotBlank()) T(a.note, 12, color = c.muted, maxLines = 1)
         }
-        if (showDone) {
+        if (checkable && day != null) {
+            val bg by androidx.compose.animation.animateColorAsState(if (done) c.accent else Color.Transparent, label = "check")
             Box(
-                Modifier.size(28.dp).clip(CircleShape).background(if (c.dark) c.hero else c.text).clickable(onClickLabel = "Desmarcar") { onDone() },
+                Modifier.size(32.dp).clip(CircleShape).background(bg)
+                    .border(2.dp, if (done) c.accent else c.toggleOff, CircleShape)
+                    .clickable(onClickLabel = if (done) "Desmarcar" else "Marcar como hecha") { Repo.setDone(a.id, !done, day) },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Ic.check, "Hecha", tint = Color.White, modifier = Modifier.size(14.dp)) }
+            ) { if (done) Icon(Ic.check, "Hecha", tint = Color.White, modifier = Modifier.size(16.dp)) }
         } else {
             Toggle(a.enabled, "Activar ${a.title}") { on -> Repo.upsert(ctx, a.copy(enabled = on)) }
         }
@@ -390,23 +445,27 @@ fun AlarmRow(
 // ---------- Rutinas (todas) ----------
 
 @Composable
-fun RoutinesScreen(onEdit: (Alarm) -> Unit) {
+fun RoutinesScreen(onEdit: (Alarm) -> Unit, onBack: () -> Unit) {
     val c = LocalR.current
-    val today = LocalDate.now()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
         item {
-            Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 18.dp)) {
-                T("Rutinas", 30, FontWeight.ExtraBold, spacing = -0.03f)
-                Spacer(Modifier.height(4.dp))
-                T("${Repo.alarms.count { it.enabled }} activas de ${Repo.alarms.size}", 14, color = c.muted)
+            Row(
+                Modifier.statusBarsPadding().padding(start = 20.dp, end = 24.dp, top = 20.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconSquare(Ic.back, "Volver", onBack)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    T("Todas tus rutinas", 24, FontWeight.ExtraBold, spacing = -0.03f)
+                    T("${Repo.alarms.count { it.enabled }} activas de ${Repo.alarms.size}", 13, color = c.muted)
+                }
             }
         }
         if (Repo.alarms.isEmpty()) item { EmptyState("Aún no tienes alarmas", "Toca + para crear la primera") }
         items(Repo.alarms, key = { it.id }) { a ->
             AlarmRow(
-                a, showDone = false, highlight = false,
-                onClick = { onEdit(a) }, onDone = {},
-                subtitle = "${a.timeText} · ${daysText(a.days)}",
+                a, day = null, highlight = false, onClick = { onEdit(a) },
+                subtitle = "${a.timeText} · ${daysText(a)}",
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
             )
         }

@@ -14,7 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
@@ -33,7 +38,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +55,12 @@ fun EditorScreen(initial: Alarm, onClose: () -> Unit) {
     var hour by remember(initial.id) { mutableIntStateOf(initial.hour) }
     var minute by remember(initial.id) { mutableIntStateOf(initial.minute) }
     var days by remember(initial.id) { mutableStateOf(initial.days) }
+    var date by remember(initial.id) {
+        mutableStateOf(initial.date?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now())
+    }
+    var note by remember(initial.id) { mutableStateOf(initial.note) }
+    var challenge by remember(initial.id) { mutableStateOf(initial.challenge) }
+    var showDate by remember { mutableStateOf(false) }
     var category by remember(initial.id) { mutableIntStateOf(initial.category) }
     var own by remember(initial.id) { mutableStateOf(initial.soundUri != null) }
     var soundUri by remember(initial.id) { mutableStateOf(initial.soundUri) }
@@ -63,6 +78,7 @@ fun EditorScreen(initial: Alarm, onClose: () -> Unit) {
     val draft = initial.copy(
         title = title.trim(), hour = hour, minute = minute, days = days, category = category,
         soundUri = if (own) soundUri else null, soundName = if (own) soundName else null, enabled = true,
+        date = if (days.isEmpty()) date.toEpochDay() else null, note = note.trim(), challenge = challenge,
     )
     val now = rememberNow()
 
@@ -96,7 +112,9 @@ fun EditorScreen(initial: Alarm, onClose: () -> Unit) {
                     TimeColumn(minute, 59)
                 }
                 Spacer(Modifier.height(8.dp))
-                T("Sonará ${untilText(now, Scheduler.nextTrigger(draft, now))} · toca para cambiar", 13, FontWeight.SemiBold, c.muted)
+                val nt = Scheduler.nextTrigger(draft, now)
+                T(if (nt == null) "Esa hora ya pasó · toca para cambiar" else "Sonará ${untilText(now, nt)} · toca para cambiar",
+                    13, FontWeight.SemiBold, if (nt == null) Color(0xFFE5664A) else c.muted)
             }
 
             // Nombre
@@ -149,6 +167,57 @@ fun EditorScreen(initial: Alarm, onClose: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) { T(l, 14, FontWeight.ExtraBold, if (on) Color.White else c.muted) }
                 }
+            }
+            Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Todos los días", days.size == 7) { days = (1..7).toSet() }
+                Chip("Lunes a viernes", days == setOf(1, 2, 3, 4, 5)) { days = setOf(1, 2, 3, 4, 5) }
+                Chip("Fines de semana", days == setOf(6, 7)) { days = setOf(6, 7) }
+                Chip("Solo una fecha", days.isEmpty()) { days = emptySet() }
+            }
+            if (days.isEmpty()) {
+                val today = LocalDate.now()
+                Label("Fecha")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Hoy", date == today) { date = today }
+                    Chip("Mañana", date == today.plusDays(1)) { date = today.plusDays(1) }
+                    val other = date != today && date != today.plusDays(1)
+                    Chip(
+                        if (other) date.format(DateTimeFormatter.ofPattern("EEE d 'de' MMM", Es)) else "Elegir fecha…",
+                        other,
+                    ) { showDate = true }
+                }
+            }
+
+            // Nota
+            Label("Nota (opcional)")
+            BasicTextField(
+                value = note, onValueChange = { note = it.take(120) },
+                textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, color = c.text),
+                cursorBrush = SolidColor(c.accentInk),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).card(c, 18.dp, elevated = false),
+                decorationBox = { inner ->
+                    Box(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                        if (note.isEmpty()) T("Ej.: Llevar la botella de agua", 15, color = c.muted)
+                        inner()
+                    }
+                },
+            )
+
+            // Reto para apagar
+            Row(
+                Modifier.padding(top = 14.dp).fillMaxWidth().card(c, 22.dp, elevated = false).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                    Icon(Ic.brain, null, tint = c.accentInk, modifier = Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    T("Reto para apagarla", 15, FontWeight.Bold)
+                    T("Resolver una suma: ideal para no volver a dormirte", 12, color = c.muted)
+                }
+                Toggle(challenge, "Reto para apagarla") { challenge = it }
             }
 
             // Sonido
@@ -214,6 +283,33 @@ fun EditorScreen(initial: Alarm, onClose: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+
+    if (showDate) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms -> date = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate() }
+                    showDate = false
+                }) { T("Listo", 15, FontWeight.Bold, c.accentInk) }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { T("Cancelar", 15, FontWeight.Bold, c.muted) } },
+            colors = DatePickerDefaults.colors(containerColor = c.card),
+        ) {
+            DatePicker(
+                state,
+                colors = DatePickerDefaults.colors(
+                    containerColor = c.card, selectedDayContainerColor = c.accent, todayDateBorderColor = c.accentInk,
+                    todayContentColor = c.accentInk, dayContentColor = c.text, weekdayContentColor = c.muted,
+                    titleContentColor = c.muted, headlineContentColor = c.text,
+                    yearContentColor = c.text, selectedYearContainerColor = c.accent,
+                ),
+            )
         }
     }
 
@@ -359,4 +455,16 @@ fun SoundPickerDialog(current: String?, onPick: (Sound) -> Unit, onImport: () ->
             Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { OutlineButton("Importar audio del teléfono", Ic.upload, onImport) }
         }
     }
+}
+
+@Composable
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalR.current
+    Box(
+        Modifier.clip(RoundedCornerShape(14.dp))
+            .background(if (selected) c.accentSoft else c.card)
+            .border(BorderStroke(1.5.dp, if (selected) c.accentInk else Color.Transparent), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) { T(text, 13, FontWeight.Bold, if (selected) c.accentInk else c.muted) }
 }

@@ -52,6 +52,8 @@ class RingActivity : ComponentActivity() {
                 category = alarm?.category ?: 3,
                 sound = alarm?.soundName ?: Repo.generalName(),
                 snooze = Repo.settings.snooze,
+                note = alarm?.note ?: "",
+                challenge = alarm?.challenge == true,
                 onSnooze = { AlarmActions.snooze(this); finish() },
                 onDone = { AlarmActions.done(this); finish() },
             )
@@ -60,7 +62,11 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-fun RingScreen(title: String, category: Int, sound: String, snooze: Int, onSnooze: () -> Unit, onDone: () -> Unit) {
+fun RingScreen(
+    title: String, category: Int, sound: String, snooze: Int, note: String, challenge: Boolean,
+    onSnooze: () -> Unit, onDone: () -> Unit,
+) {
+    var solving by remember { mutableStateOf(false) }
     val bg = Color(0xFF17162A)
     val lilac = Color(0xFFA9A6FF)
     val now = rememberNow()
@@ -102,6 +108,10 @@ fun RingScreen(title: String, category: Int, sound: String, snooze: Int, onSnooz
             Spacer(Modifier.height(32.dp))
             T(title, 28, FontWeight.ExtraBold, Color.White, spacing = -0.02f, maxLines = 2,
                 align = androidx.compose.ui.text.style.TextAlign.Center)
+            if (note.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                T(note, 15, color = Color(0xFFB9B7D4), maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.clip(CircleShape).background(Color(0x14FFFFFF)).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -125,14 +135,87 @@ fun RingScreen(title: String, category: Int, sound: String, snooze: Int, onSnooz
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(22.dp)).background(Color.White)
-                    .clickable(onClick = onDone),
+                    .clickable { if (challenge) solving = true else onDone() },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Ic.check, null, tint = bg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
-                T("¡Hecho!", 17, FontWeight.ExtraBold, bg)
+                T(if (challenge) "Resolver para apagar" else "¡Hecho!", 17, FontWeight.ExtraBold, bg)
             }
             Spacer(Modifier.height(16.dp))
         }
+        if (solving) MathChallenge(onSolved = onDone, onClose = { solving = false })
+    }
+}
+
+/** Reto: resolver una suma con un teclado grande para poder apagar la alarma. */
+@Composable
+fun MathChallenge(onSolved: () -> Unit, onClose: () -> Unit) {
+    val bg = Color(0xFF17162A)
+    val lilac = Color(0xFFA9A6FF)
+    var a by remember { mutableIntStateOf((12..59).random()) }
+    var b by remember { mutableIntStateOf((12..49).random()) }
+    var input by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    val shake by animateFloatAsState(if (wrong) 1f else 0f, animationSpec = tween(250), label = "shake",
+        finishedListener = { wrong = false })
+
+    Column(
+        Modifier.fillMaxSize().background(bg).systemBarsPadding().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Color(0x1AFFFFFF)).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.close, "Volver", tint = Color.White, modifier = Modifier.size(18.dp)) }
+        }
+        Spacer(Modifier.height(24.dp))
+        T("Para apagarla, resuelve:", 16, FontWeight.SemiBold, Color(0xFFB9B7D4))
+        Spacer(Modifier.height(10.dp))
+        T("$a + $b", 56, FontWeight.ExtraBold, Color.White, spacing = -0.03f)
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.offset(x = (kotlin.math.sin(shake * 12f) * 10f).dp)
+                .width(200.dp).height(72.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (wrong) Color(0x33E5664A) else Color(0x14FFFFFF))
+                .border(2.dp, if (wrong) Color(0xFFE5664A) else lilac, RoundedCornerShape(22.dp)),
+            contentAlignment = Alignment.Center,
+        ) { T(input.ifEmpty { "?" }, 36, FontWeight.ExtraBold, if (input.isEmpty()) Color(0x66FFFFFF) else Color.White) }
+        Spacer(Modifier.weight(1f))
+
+        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK")
+        keys.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { k ->
+                    val ok = k == "OK"
+                    Box(
+                        Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(20.dp))
+                            .background(if (ok) Color.White else Color(0x14FFFFFF))
+                            .clickable {
+                                when (k) {
+                                    "⌫" -> input = input.dropLast(1)
+                                    "OK" -> {
+                                        if (input.toIntOrNull() == a + b) onSolved()
+                                        else {
+                                            wrong = true; input = ""
+                                            a = (12..59).random(); b = (12..49).random()
+                                        }
+                                    }
+                                    else -> if (input.length < 4) input += k
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when (k) {
+                            "⌫" -> Icon(Ic.backspace, "Borrar", tint = Color.White, modifier = Modifier.size(24.dp))
+                            "OK" -> Icon(Ic.check, "Comprobar", tint = bg, modifier = Modifier.size(24.dp))
+                            else -> T(k, 26, FontWeight.Bold, Color.White)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }

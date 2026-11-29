@@ -69,6 +69,31 @@ val DarkColors = RColors(
     navIcon = Color(0xFF7D7B89), blob = Color(0xFF221F45),
 )
 
+/** Colores de acento que el usuario puede elegir en Ajustes. */
+class AccentPal(val name: String, val accent: Color, val hi: Color, val softL: Color, val softD: Color)
+
+val Accents = listOf(
+    AccentPal("Índigo", Color(0xFF4B4BC8), Color(0xFFA9A6FF), Color(0xFFF0EFFF), Color(0xFF262552)),
+    AccentPal("Bosque", Color(0xFF23744F), Color(0xFF8FD8B4), Color(0xFFE3F4EC), Color(0xFF15352A)),
+    AccentPal("Océano", Color(0xFF1F68A8), Color(0xFF9CCBF5), Color(0xFFE3EFFA), Color(0xFF152B40)),
+    AccentPal("Coral", Color(0xFFC0412A), Color(0xFFFFB09C), Color(0xFFFFEAE4), Color(0xFF3A211B)),
+    AccentPal("Uva", Color(0xFF7A3BBE), Color(0xFFCFA8F5), Color(0xFFF3EAFC), Color(0xFF2E2044)),
+    AccentPal("Rosa", Color(0xFFB8336A), Color(0xFFF5A8C8), Color(0xFFFCE8F0), Color(0xFF3A1C2A)),
+    AccentPal("Grafito", Color(0xFF3A3946), Color(0xFFC9C7D4), Color(0xFFECEBF0), Color(0xFF2A2933)),
+)
+
+fun colorsFor(dark: Boolean, accent: Int): RColors {
+    val p = Accents[accent.coerceIn(0, Accents.lastIndex)]
+    val base = if (dark) DarkColors else LightColors
+    return base.copy(
+        accent = p.accent,
+        accentSoft = if (dark) p.softD else p.softL,
+        accentInk = if (dark) p.hi else p.accent,
+        highlight = p.hi,
+        blob = if (dark) p.softD else p.softL,
+    )
+}
+
 val LocalR = staticCompositionLocalOf { LightColors }
 
 val Manrope = FontFamily(
@@ -79,12 +104,16 @@ val Manrope = FontFamily(
 )
 
 @Composable
-fun RitmoTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val c = if (dark) DarkColors else LightColors
+fun RitmoTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
+    val c = colorsFor(dark, accent)
     val scheme = if (dark) {
-        darkColorScheme(primary = Color(0xFFA9A6FF), onPrimary = Color(0xFF17162A), surface = c.card, background = c.bg)
+        darkColorScheme(primary = c.highlight, onPrimary = Color(0xFF17162A), primaryContainer = c.accentSoft,
+            onPrimaryContainer = c.text, secondaryContainer = c.accentSoft, onSurface = c.text, onSurfaceVariant = c.muted,
+            surfaceContainerHigh = c.card, surface = c.card, background = c.bg)
     } else {
-        lightColorScheme(primary = c.accent, onPrimary = Color.White, surface = c.card, background = c.bg)
+        lightColorScheme(primary = c.accent, onPrimary = Color.White, primaryContainer = c.accentSoft,
+            onPrimaryContainer = c.text, secondaryContainer = c.accentSoft, onSurface = c.text, onSurfaceVariant = c.muted,
+            surfaceContainerHigh = c.card, surface = c.card, background = c.bg)
     }
     CompositionLocalProvider(LocalR provides c) {
         MaterialTheme(colorScheme = scheme, content = content)
@@ -133,6 +162,12 @@ object Ic {
     val sliders = strokeIcon("M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6")
     val check = strokeIcon("M5 12l5 5L20 7")
     val back = strokeIcon("M15 18l-6-6 6-6")
+    val calendar = strokeIcon("M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z", "M4 10h16M8 2v4M16 2v4")
+    val flame = strokeIcon("M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-5 5-5 8-1-1-2-2-2-4-2 2-2 5-2 8 0 4 3 7 7 7z")
+    val note = strokeIcon("M5 4h14v16H5z", "M9 9h6M9 13h6M9 17h3")
+    val brain = strokeIcon("M5 4h14v16H5z", "M8 8h8M9 12h2M13 12h2M9 16h2M13 16h2")
+    val trophy = strokeIcon("M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z", "M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4")
+    val backspace = strokeIcon("M21 5H9l-6 7 6 7h12z", "M12 9l6 6M18 9l-6 6")
     val chevron = strokeIcon("M9 18l6-6-6-6")
     val upload = strokeIcon("M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4")
     val trash = strokeIcon("M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14")

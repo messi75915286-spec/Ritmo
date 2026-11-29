@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** Guarda el permiso para leer el audio elegido y lo añade a "Mis sonidos". */
@@ -206,8 +207,52 @@ fun SettingsScreen() {
     ) {
         T("Ajustes", 30, FontWeight.ExtraBold, spacing = -0.03f, modifier = Modifier.padding(start = 4.dp, top = 28.dp))
 
+        Label("Tu nombre")
+        androidx.compose.foundation.text.BasicTextField(
+            value = s.userName, onValueChange = { Repo.updateSettings(Repo.settings.copy(userName = it.take(20))) },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontFamily = Manrope, fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold, color = c.text,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accentInk),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+            ),
+            modifier = Modifier.fillMaxWidth().height(54.dp).card(c, 18.dp, elevated = false),
+            decorationBox = { inner ->
+                Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+                    if (s.userName.isEmpty()) T("Para saludarte en la pantalla de inicio", 15, color = c.muted)
+                    inner()
+                }
+            },
+        )
+
+        Label("Color de la app · ${Accents[s.accent.coerceIn(0, Accents.lastIndex)].name}")
+        Row(
+            Modifier.fillMaxWidth().card(c, 22.dp, elevated = false).padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Accents.forEachIndexed { i, p ->
+                val sel = i == s.accent
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape)
+                        .border(if (sel) 3.dp else 0.dp, if (sel) c.text else Color.Transparent, CircleShape)
+                        .padding(if (sel) 5.dp else 0.dp)
+                        .clip(CircleShape).background(p.accent)
+                        .clickable(onClickLabel = p.name) { Repo.updateSettings(s.copy(accent = i)) },
+                    contentAlignment = Alignment.Center,
+                ) { if (sel) Icon(Ic.check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+            }
+        }
+
         Label("Apariencia")
         Segmented(listOf("Sistema", "Claro", "Oscuro"), s.theme) { Repo.updateSettings(s.copy(theme = it)) }
+
+        Label("La semana empieza el")
+        Segmented(listOf("Lunes", "Domingo"), if (s.weekStartsSunday) 1 else 0) {
+            Repo.updateSettings(s.copy(weekStartsSunday = it == 1))
+        }
 
         Label("Cómo suenan las alarmas")
         Column(Modifier.fillMaxWidth().card(c, 26.dp)) {
@@ -285,7 +330,7 @@ fun SettingsScreen() {
             }
         }
 
-        T("Ritmo 1.0", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
+        T("Ritmo 1.1", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
             align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

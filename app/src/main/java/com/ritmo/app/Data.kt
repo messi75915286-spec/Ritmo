@@ -9,7 +9,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-/** Una alarma de la rutina. days usa 1 = lunes … 7 = domingo; vacío = una sola vez. */
+/**
+ * Una alarma de la rutina.
+ * days: 1 = lunes … 7 = domingo. Si days está vacío y date tiene valor, suena solo ese día.
+ */
 data class Alarm(
     val id: Long,
     val title: String,
@@ -20,16 +23,28 @@ data class Alarm(
     val category: Int = 0,
     val soundUri: String? = null,   // null = usa el sonido general
     val soundName: String? = null,
-    val doneDay: Long = -1,          // epochDay en que se marcó como hecha
+    val date: Long? = null,          // epochDay para un evento de un solo día
+    val note: String = "",
+    val challenge: Boolean = false,  // pedir una suma para apagarla
+    val history: Set<Long> = emptySet(), // días (epochDay) en que se marcó como hecha
 ) {
     val minutesOfDay get() = hour * 60 + minute
     val timeText get() = "%02d:%02d".format(hour, minute)
-    fun isDoneOn(day: LocalDate) = doneDay == day.toEpochDay()
+    val isOneOff get() = days.isEmpty()
+
+    fun isDoneOn(day: LocalDate) = day.toEpochDay() in history
+
+    fun occursOn(day: LocalDate): Boolean = when {
+        days.isNotEmpty() -> day.dayOfWeek.value in days
+        date != null -> day.toEpochDay() == date
+        else -> true // alarmas antiguas sin fecha
+    }
 
     companion object {
-        fun new() = Alarm(
+        fun new(onDate: LocalDate? = null) = Alarm(
             id = System.currentTimeMillis(), title = "", hour = 7, minute = 0,
-            days = setOf(1, 2, 3, 4, 5), category = 0,
+            days = if (onDate == null) setOf(1, 2, 3, 4, 5) else emptySet(),
+            date = onDate?.toEpochDay(), category = 0,
         )
     }
 }
@@ -44,7 +59,16 @@ data class Settings(
     val gradual: Boolean = true,
     val vibrate: Boolean = true,
     val volume: Float = 0.8f,
+    val userName: String = "",
+    val accent: Int = 0,
+    val weekStartsSunday: Boolean = false,
 )
+
+/** Hechas y total de un día. */
+data class DayStats(val done: Int, val total: Int) {
+    val ratio get() = if (total == 0) 0f else done.toFloat() / total
+    val complete get() = total > 0 && done >= total
+}
 
 object Repo {
     private lateinit var prefs: SharedPreferences
@@ -81,6 +105,33 @@ object Repo {
     fun generalName() = settings.generalName ?: builtins()[0].name
     fun find(id: Long) = alarms.firstOrNull { it.id == id }
 
+    // ---------- Estadísticas ----------
+
+    fun alarmsOn(day: LocalDate) = alarms.filter { it.occursOn(day) }.sortedBy { it.minutesOfDay }
+
+    fun statsOn(day: LocalDate): DayStats {
+        val list = alarms.filter { it.occursOn(day) && (it.enabled || it.isDoneOn(day)) }
+        return DayStats(list.count { it.isDoneOn(day) }, list.size)
+    }
+
+    /** Días seguidos con toda la rutina hecha (hoy cuenta si ya está completo). */
+    fun streak(today: LocalDate = LocalDate.now()): Int {
+        var day = if (statsOn(today).complete) today else today.minusDays(1)
+        var count = 0
+        repeat(400) {
+            val s = statsOn(day)
+            when {
+                s.total == 0 -> {}                // un día libre no rompe la racha
+                s.complete -> count++
+                else -> return count
+            }
+            day = day.minusDays(1)
+        }
+        return count
+    }
+
+    // ---------- Cambios ----------
+
     fun upsert(ctx: Context, a: Alarm) {
         alarms = (alarms.filter { it.id != a.id } + a).sortedBy { it.minutesOfDay }
         saveAlarms()
@@ -99,9 +150,11 @@ object Repo {
         saveAlarms()
     }
 
-    fun setDone(id: Long, done: Boolean) {
-        val today = LocalDate.now().toEpochDay()
-        alarms = alarms.map { if (it.id == id) it.copy(doneDay = if (done) today else -1) else it }
+    fun setDone(id: Long, done: Boolean, day: LocalDate = LocalDate.now()) {
+        val d = day.toEpochDay()
+        alarms = alarms.map {
+            if (it.id == id) it.copy(history = if (done) it.history + d else it.history - d) else it
+        }
         saveAlarms()
     }
 
@@ -113,6 +166,8 @@ object Repo {
             put("theme", s.theme); put("snooze", s.snooze)
             put("gradual", s.gradual); put("vibrate", s.vibrate)
             put("volume", s.volume.toDouble())
+            put("userName", s.userName); put("accent", s.accent)
+            put("weekStartsSunday", s.weekStartsSunday)
         }.toString()).apply()
     }
 
@@ -139,11 +194,13 @@ object Repo {
     }
 
     private fun seed() = listOf(
-        Alarm(1, "Despertar", 6, 30, setOf(1, 2, 3, 4, 5), enabled = false, category = 0),
+        Alarm(1, "Despertar", 6, 30, setOf(1, 2, 3, 4, 5), enabled = false, category = 0, challenge = true),
         Alarm(2, "Ejercicio", 7, 0, setOf(1, 3, 5), enabled = false, category = 1),
         Alarm(3, "Leer 20 minutos", 15, 30, (1..7).toSet(), enabled = false, category = 3),
         Alarm(4, "Desconectar pantallas", 22, 0, (1..7).toSet(), enabled = false, category = 6),
     )
+
+    // ---------- Guardado ----------
 
     private fun saveAlarms() {
         val arr = JSONArray()
@@ -152,7 +209,9 @@ object Repo {
                 put("id", a.id); put("title", a.title); put("hour", a.hour); put("minute", a.minute)
                 put("days", JSONArray(a.days.sorted())); put("enabled", a.enabled); put("category", a.category)
                 put("soundUri", a.soundUri ?: JSONObject.NULL); put("soundName", a.soundName ?: JSONObject.NULL)
-                put("doneDay", a.doneDay)
+                put("date", a.date ?: JSONObject.NULL); put("note", a.note); put("challenge", a.challenge)
+                // guardamos hasta ~1 año de historial
+                put("history", JSONArray(a.history.sorted().takeLast(400)))
             })
         }
         prefs.edit().putString("alarms", arr.toString()).apply()
@@ -164,20 +223,26 @@ object Repo {
         prefs.edit().putString("sounds", arr.toString()).apply()
     }
 
-    private fun JSONObject.optStr(k: String): String? = if (isNull(k)) null else optString(k, null)
+    private fun JSONObject.optStr(k: String): String? = if (!has(k) || isNull(k)) null else optString(k)
 
     private fun parseAlarms(s: String): List<Alarm> = try {
         val arr = JSONArray(s)
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val d = o.getJSONArray("days")
+            val hist = mutableSetOf<Long>()
+            o.optJSONArray("history")?.let { h -> for (k in 0 until h.length()) hist += h.getLong(k) }
+            val oldDone = o.optLong("doneDay", -1)          // versión 1.0
+            if (oldDone >= 0) hist += oldDone
             Alarm(
                 id = o.getLong("id"), title = o.getString("title"),
                 hour = o.getInt("hour"), minute = o.getInt("minute"),
                 days = (0 until d.length()).map { d.getInt(it) }.toSet(),
                 enabled = o.optBoolean("enabled", true), category = o.optInt("category", 0),
                 soundUri = o.optStr("soundUri"), soundName = o.optStr("soundName"),
-                doneDay = o.optLong("doneDay", -1),
+                date = if (!o.has("date") || o.isNull("date")) null else o.getLong("date"),
+                note = o.optString("note", ""), challenge = o.optBoolean("challenge", false),
+                history = hist,
             )
         }.sortedBy { it.minutesOfDay }
     } catch (e: Exception) { emptyList() }
@@ -191,6 +256,8 @@ object Repo {
                 theme = o.optInt("theme", 0), snooze = o.optInt("snooze", 5),
                 gradual = o.optBoolean("gradual", true), vibrate = o.optBoolean("vibrate", true),
                 volume = o.optDouble("volume", 0.8).toFloat(),
+                userName = o.optString("userName", ""), accent = o.optInt("accent", 0),
+                weekStartsSunday = o.optBoolean("weekStartsSunday", false),
             )
         } catch (e: Exception) { Settings() }
     }

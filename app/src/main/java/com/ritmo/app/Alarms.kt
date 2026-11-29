@@ -95,7 +95,31 @@ object Scheduler {
         am.cancel(pending(ctx, a.id, code(a.id) + 7))
     }
 
-    fun rescheduleAll(ctx: Context) = Repo.alarms.forEach { schedule(ctx, it) }
+    fun rescheduleAll(ctx: Context) {
+        Repo.alarms.forEach { schedule(ctx, it) }
+        Repo.dates.forEach { scheduleDate(ctx, it) }
+    }
+
+    // ---------- Avisos de fechas especiales (9:00 de ese día) ----------
+
+    private fun datePending(ctx: Context, d: SpecialDate): PendingIntent = PendingIntent.getBroadcast(
+        ctx, ("fecha" + d.id).hashCode(),
+        Intent(ctx, ReminderReceiver::class.java).putExtra(EXTRA_ID, d.id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun scheduleDate(ctx: Context, d: SpecialDate, from: LocalDateTime = LocalDateTime.now()) {
+        if (!d.remind || d.builtin) { cancelDate(ctx, d); return }
+        var at = d.next(from.toLocalDate()).atTime(9, 0)
+        if (!at.isAfter(from)) at = d.next(from.toLocalDate().plusDays(1)).atTime(9, 0)
+        val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, datePending(ctx, d))
+    }
+
+    fun cancelDate(ctx: Context, d: SpecialDate) {
+        ctx.getSystemService(AlarmManager::class.java).cancel(datePending(ctx, d))
+    }
 }
 
 class AlarmReceiver : BroadcastReceiver() {
@@ -104,6 +128,38 @@ class AlarmReceiver : BroadcastReceiver() {
         ContextCompat.startForegroundService(
             ctx, Intent(ctx, AlarmService::class.java).putExtra(EXTRA_ID, id),
         )
+    }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        Repo.init(ctx)
+        val d = Repo.dates.firstOrNull { it.id == intent.getLongExtra(EXTRA_ID, 0L) } ?: return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("fechas", "Fechas especiales", NotificationManager.IMPORTANCE_DEFAULT))
+        val today = java.time.LocalDate.now()
+        val years = d.yearsOn(today)
+        val title = when (d.type) {
+            0 -> "${d.emoji} Hoy es el cumpleaños de ${d.title}"
+            1 -> "${d.emoji} Hoy es el aniversario: ${d.title}"
+            else -> "${d.emoji} Hoy: ${d.title}"
+        }
+        val text = when {
+            years != null && d.type == 0 -> "Cumple $years años. ¡No olvides saludar!"
+            years != null -> "Se cumplen $years años"
+            else -> "Toca para ver tus fechas"
+        }
+        val open = PendingIntent.getActivity(
+            ctx, 5, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, "fechas")
+            .setSmallIcon(R.drawable.ic_stat_alarm)
+            .setContentTitle(title).setContentText(text)
+            .setContentIntent(open).setAutoCancel(true)
+            .build()
+        try { nm.notify(("fecha" + d.id).hashCode(), n) } catch (_: SecurityException) {}
+        Scheduler.scheduleDate(ctx, d, LocalDateTime.now().plusHours(1))
     }
 }
 

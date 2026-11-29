@@ -82,8 +82,8 @@ val Accents = listOf(
     AccentPal("Grafito", Color(0xFF3A3946), Color(0xFFC9C7D4), Color(0xFFECEBF0), Color(0xFF2A2933)),
 )
 
-fun colorsFor(dark: Boolean, accent: Int): RColors {
-    val p = Accents[accent.coerceIn(0, Accents.lastIndex)]
+fun colorsFor(dark: Boolean, accent: Int, season: Season? = null): RColors {
+    val p = season?.pal ?: Accents[accent.coerceIn(0, Accents.lastIndex)]
     val base = if (dark) DarkColors else LightColors
     return base.copy(
         accent = p.accent,
@@ -104,8 +104,8 @@ val Manrope = FontFamily(
 )
 
 @Composable
-fun RitmoTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
-    val c = colorsFor(dark, accent)
+fun RitmoTheme(dark: Boolean, accent: Int = 0, season: Season? = null, content: @Composable () -> Unit) {
+    val c = colorsFor(dark, accent, season)
     val scheme = if (dark) {
         darkColorScheme(primary = c.highlight, onPrimary = Color(0xFF17162A), primaryContainer = c.accentSoft,
             onPrimaryContainer = c.text, secondaryContainer = c.accentSoft, onSurface = c.text, onSurfaceVariant = c.muted,

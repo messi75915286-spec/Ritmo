@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Tab { Hoy, Calendario, Sonidos, Ajustes, Rutinas }
+enum class Tab { Hoy, Calendario, Sonidos, Ajustes, Rutinas, Fechas }
 
 val Es: Locale = Locale("es")
 
@@ -85,19 +85,36 @@ fun RitmoApp() {
             isAppearanceLightNavigationBars = !dark
         }
     }
-    RitmoTheme(dark, Repo.settings.accent) {
+    val today = rememberNow().toLocalDate()
+    val season = Season.current(today)
+    RitmoTheme(dark, Repo.settings.accent, season) {
         val c = LocalR.current
         var tab by rememberSaveable { mutableStateOf(Tab.Hoy) }
         var editing by remember { mutableStateOf<Alarm?>(null) }
+        // Editor de fechas: null = cerrado; Pair(fecha o null si es nueva, día sugerido)
+        var dateEdit by remember { mutableStateOf<Pair<SpecialDate?, LocalDate?>?>(null) }
+        var burst by remember { mutableIntStateOf(0) }
+        val openDate: (SpecialDate?) -> Unit = { dateEdit = it to null }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             when (tab) {
-                Tab.Hoy -> HomeScreen(onEdit = { editing = it }, onSeeAll = { tab = Tab.Rutinas })
-                Tab.Calendario -> CalendarScreen(onEdit = { editing = it }, onAdd = { editing = Alarm.new(it) })
+                Tab.Hoy -> HomeScreen(
+                    season = season, onCelebrate = { burst++ },
+                    onEdit = { editing = it }, onSeeAll = { tab = Tab.Rutinas },
+                    onOpenDate = openDate, onSeeDates = { tab = Tab.Fechas },
+                )
+                Tab.Calendario -> CalendarScreen(
+                    onEdit = { editing = it }, onAdd = { editing = Alarm.new(it) },
+                    onOpenDate = openDate, onAddDate = { dateEdit = null to it },
+                )
                 Tab.Rutinas -> RoutinesScreen(onEdit = { editing = it }, onBack = { tab = Tab.Hoy })
+                Tab.Fechas -> DatesScreen(onOpen = openDate, onBack = { tab = Tab.Hoy })
                 Tab.Sonidos -> SoundsScreen()
-                Tab.Ajustes -> SettingsScreen()
+                Tab.Ajustes -> SettingsScreen(onTutorial = {
+                    Repo.updateSettings(Repo.settings.copy(tutorialSeen = false))
+                })
             }
+            if (season != null) FestiveLayer(season, burst)
             FloatingNav(
                 tab, onTab = { tab = it }, onAdd = { editing = Alarm.new() },
                 Modifier.align(Alignment.BottomCenter),
@@ -111,7 +128,11 @@ fun RitmoApp() {
                 if (editing != null) last = editing
                 last?.let { EditorScreen(it, onClose = { editing = null }) }
             }
+            AnimatedVisibility(visible = !Repo.settings.tutorialSeen, enter = fadeIn(), exit = fadeOut()) {
+                TutorialScreen(onFinish = { Repo.updateSettings(Repo.settings.copy(tutorialSeen = true)) })
+            }
         }
+        dateEdit?.let { (d, preset) -> DateEditorDialog(d, preset, onClose = { dateEdit = null }) }
         BackHandler(enabled = editing != null) { editing = null }
         BackHandler(enabled = editing == null && tab != Tab.Hoy) { tab = Tab.Hoy }
     }
@@ -134,7 +155,7 @@ fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Mod
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavItem(Ic.home, "Hoy", tab == Tab.Hoy || tab == Tab.Rutinas) { onTab(Tab.Hoy) }
+            NavItem(Ic.home, "Hoy", tab == Tab.Hoy || tab == Tab.Rutinas || tab == Tab.Fechas) { onTab(Tab.Hoy) }
             NavItem(Ic.calendar, "Calendario", tab == Tab.Calendario) { onTab(Tab.Calendario) }
             Spacer(Modifier.width(58.dp))
             NavItem(Ic.music, "Sonidos", tab == Tab.Sonidos) { onTab(Tab.Sonidos) }
@@ -200,7 +221,11 @@ fun weekStart(day: LocalDate): LocalDate =
     else day.with(DayOfWeek.MONDAY)
 
 @Composable
-fun HomeScreen(onEdit: (Alarm) -> Unit, onSeeAll: () -> Unit) {
+fun HomeScreen(
+    season: Season?, onCelebrate: () -> Unit,
+    onEdit: (Alarm) -> Unit, onSeeAll: () -> Unit,
+    onOpenDate: (SpecialDate?) -> Unit, onSeeDates: () -> Unit,
+) {
     val c = LocalR.current
     val now = rememberNow()
     val today = now.toLocalDate()
@@ -245,7 +270,11 @@ fun HomeScreen(onEdit: (Alarm) -> Unit, onSeeAll: () -> Unit) {
                     }
                 }
             }
+            if (season != null) item {
+                FestiveBanner(season, today, onCelebrate, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp))
+            }
             item { HeroCard(todayStats, next, now) }
+            item { UpcomingDatesRow(today, onOpen = onOpenDate, onSeeAll = onSeeDates) }
             item {
                 Row(
                     Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp).fillMaxWidth(),

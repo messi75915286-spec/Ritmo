@@ -26,12 +26,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun CalendarScreen(onEdit: (Alarm) -> Unit, onAdd: (LocalDate) -> Unit) {
+fun CalendarScreen(
+    onEdit: (Alarm) -> Unit, onAdd: (LocalDate) -> Unit,
+    onOpenDate: (SpecialDate) -> Unit, onAddDate: (LocalDate) -> Unit,
+) {
     val c = LocalR.current
     val today = rememberNow().toLocalDate()
     var month by remember { mutableStateOf(YearMonth.from(today)) }
@@ -157,6 +161,7 @@ fun CalendarScreen(onEdit: (Alarm) -> Unit, onAdd: (LocalDate) -> Unit) {
                 }
             }
         }
+        item { DayDatesChips(selected, onOpenDate) }
         val list = Repo.alarmsOn(selected)
         if (list.isEmpty()) item { EmptyState("Día libre", "No hay nada programado para este día") }
         items(list, key = { it.id }) { a ->
@@ -174,6 +179,12 @@ fun CalendarScreen(onEdit: (Alarm) -> Unit, onAdd: (LocalDate) -> Unit) {
                 ) { onAdd(selected) }
             }
         }
+        item {
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                OutlineButton("Guardar una fecha especial aquí", Ic.calendar) { onAddDate(selected) }
+            }
+        }
+        if (!selected.isAfter(today)) item { DayNoteCard(selected) }
     }
 }
 
@@ -207,7 +218,7 @@ private fun MonthGrid(month: YearMonth, today: LocalDate, selected: LocalDate, s
                         else -> c.text
                     }
                     Column(
-                        Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(14.dp)).clickable { onPick(day) },
+                        Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(14.dp)).clickable { onPick(day) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -222,13 +233,23 @@ private fun MonthGrid(month: YearMonth, today: LocalDate, selected: LocalDate, s
                                 if (inMonth) textColor else c.muted.copy(alpha = 0.5f),
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        // Puntitos de colores: uno por tipo de tarea (máx. 3)
-                        val cats = Repo.alarmsOn(day).filter { it.enabled }.map { it.category }.distinct().take(3)
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(5.dp)) {
-                            if (inMonth) cats.forEach { k ->
-                                val cc = cat(k)
-                                Box(Modifier.size(5.dp).clip(CircleShape).background(if (c.dark) cc.inkD else cc.inkL))
+                        Spacer(Modifier.height(2.dp))
+                        val special = if (inMonth) Repo.datesOn(day).firstOrNull() else null
+                        val mood = if (inMonth) Repo.noteOn(day).mood else -1
+                        Box(Modifier.height(12.dp), contentAlignment = Alignment.Center) {
+                            when {
+                                special != null -> androidx.compose.material3.Text(special.emoji, fontSize = 10.sp)
+                                mood >= 0 -> androidx.compose.material3.Text(Moods[mood], fontSize = 10.sp)
+                                else -> {
+                                    // Puntitos de colores: uno por tipo de tarea (máx. 3)
+                                    val cats = Repo.alarmsOn(day).filter { it.enabled }.map { it.category }.distinct().take(3)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        if (inMonth) cats.forEach { k ->
+                                            val cc = cat(k)
+                                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (c.dark) cc.inkD else cc.inkL))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

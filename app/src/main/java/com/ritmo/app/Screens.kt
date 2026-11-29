@@ -14,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -194,7 +195,7 @@ private fun SoundRow(s: Sound, isGeneral: Boolean) {
 // ---------- Ajustes ----------
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onTutorial: () -> Unit) {
     val c = LocalR.current
     val ctx = LocalContext.current
     val s = Repo.settings
@@ -246,6 +247,38 @@ fun SettingsScreen() {
             }
         }
 
+        Label("Decoración de temporada")
+        val seasonOpts = listOf("✨ Automática", "Ninguna") + Season.entries.map { "${it.icon} ${it.label}" }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            seasonOpts.forEachIndexed { i, o -> Chip(o, s.season == i) { Repo.updateSettings(s.copy(season = i)) } }
+        }
+        T(
+            "En automático, Ritmo se decora sola en Navidad, Año Nuevo, Halloween, San Valentín y en los cumpleaños.",
+            12, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
+        SettingLine("Animaciones de fiesta", "Nieve, confeti, corazones y más", s.effects) {
+            Repo.updateSettings(s.copy(effects = it))
+        }
+
+        Label("Tu cumpleaños")
+        var pickBirth by remember { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().card(c, 18.dp, elevated = false).clickable { pickBirth = true }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Text("🎂", fontSize = 20.sp)
+            Spacer(Modifier.width(12.dp))
+            T(
+                if (s.birthMonth == 0) "Elegir fecha (ese día habrá fiesta)"
+                else java.time.LocalDate.of(2000, s.birthMonth, s.birthDay).format(java.time.format.DateTimeFormatter.ofPattern("d 'de' MMMM", Es)),
+                15, FontWeight.Bold, modifier = Modifier.weight(1f),
+            )
+            T("Cambiar", 13, FontWeight.Bold, c.accentInk)
+        }
+        if (pickBirth) BirthdayDialog(s.birthMonth, s.birthDay, onPick = { m, d ->
+            Repo.updateSettings(Repo.settings.copy(birthMonth = m, birthDay = d)); pickBirth = false
+        }, onDismiss = { pickBirth = false })
+
         Label("Apariencia")
         Segmented(listOf("Sistema", "Claro", "Oscuro"), s.theme) { Repo.updateSettings(s.copy(theme = it)) }
 
@@ -284,6 +317,8 @@ fun SettingsScreen() {
 
         Spacer(Modifier.height(14.dp))
         OutlineButton("Probar cómo suena", Ic.play) { AlarmActions.test(ctx) }
+        Spacer(Modifier.height(10.dp))
+        OutlineButton("Ver el tutorial otra vez", Ic.sun) { onTutorial() }
 
         // Permisos que necesita una alarma para sonar siempre
         key(tick) {
@@ -330,7 +365,7 @@ fun SettingsScreen() {
             }
         }
 
-        T("Ritmo 1.1", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
+        T("Ritmo 1.2", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
             align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -347,5 +382,38 @@ private fun SwitchRow(title: String, sub: String?, on: Boolean, onChange: (Boole
             if (sub != null) T(sub, 12, color = c.muted)
         }
         Toggle(on, title, onChange)
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun BirthdayDialog(month: Int, day: Int, onPick: (Int, Int) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalR.current
+    val init = if (month == 0) java.time.LocalDate.now() else java.time.LocalDate.of(2000, month, day)
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = init.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                state.selectedDateMillis?.let { ms ->
+                    val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                    onPick(d.monthValue, d.dayOfMonth)
+                } ?: onDismiss()
+            }) { T("Listo", 15, FontWeight.Bold, c.accentInk) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { T("Cancelar", 15, FontWeight.Bold, c.muted) } },
+        colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = c.card),
+    ) {
+        androidx.compose.material3.DatePicker(
+            state,
+            colors = androidx.compose.material3.DatePickerDefaults.colors(
+                containerColor = c.card, selectedDayContainerColor = c.accent, todayDateBorderColor = c.accentInk,
+                todayContentColor = c.accentInk, dayContentColor = c.text, weekdayContentColor = c.muted,
+                titleContentColor = c.muted, headlineContentColor = c.text,
+                yearContentColor = c.text, selectedYearContainerColor = c.accent,
+            ),
+        )
     }
 }

@@ -57,7 +57,7 @@ fun CalendarScreen(
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
         item {
-            Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp)) {
+            Column(Modifier.statusBarsPadding().padding(top = LocalSeasonTop.current).padding(start = 24.dp, end = 24.dp, top = 28.dp)) {
                 T("Calendario", 30, FontWeight.ExtraBold, spacing = -0.03f)
                 Spacer(Modifier.height(4.dp))
                 T("Desliza para cambiar de mes", 14, color = c.muted)

@@ -54,6 +54,7 @@ class RingActivity : ComponentActivity() {
                 snooze = Repo.settings.snooze,
                 note = alarm?.note ?: "",
                 challenge = alarm?.challenge == true,
+                season = Season.current(),
                 onSnooze = { AlarmActions.snooze(this); finish() },
                 onDone = { AlarmActions.done(this); finish() },
             )
@@ -64,18 +65,20 @@ class RingActivity : ComponentActivity() {
 @Composable
 fun RingScreen(
     title: String, category: Int, sound: String, snooze: Int, note: String, challenge: Boolean,
-    onSnooze: () -> Unit, onDone: () -> Unit,
+    season: Season? = null, onSnooze: () -> Unit, onDone: () -> Unit,
 ) {
     var solving by remember { mutableStateOf(false) }
     val bg = Color(0xFF17162A)
-    val lilac = Color(0xFFA9A6FF)
+    val lilac = season?.colors?.highlight ?: Color(0xFFA9A6FF)
     val now = rememberNow()
     val pulse = rememberInfiniteTransition(label = "pulse")
     val p1 by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearOutSlowInEasing)), label = "p1")
     val p2 by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearOutSlowInEasing), initialStartOffset = StartOffset(1200)), label = "p2")
 
     Box(
-        Modifier.fillMaxSize().background(bg).drawBehind {
+        Modifier.fillMaxSize()
+            .background(if (season != null) Brush.verticalGradient(season.gradient) else Brush.verticalGradient(listOf(bg, bg)))
+            .drawBehind {
             drawCircle(
                 Brush.radialGradient(listOf(Color(0x597C79FF), Color.Transparent), center = Offset(size.width / 2, size.height * 0.42f), radius = size.width * 0.75f),
                 radius = size.width * 0.75f, center = Offset(size.width / 2, size.height * 0.42f),
@@ -102,7 +105,11 @@ fun RingScreen(
                     Modifier.size(132.dp).shadow(30.dp, RoundedCornerShape(44.dp), spotColor = lilac)
                         .clip(RoundedCornerShape(44.dp)).background(lilac),
                     contentAlignment = Alignment.Center,
-                ) { Icon(cat(category).icon, null, tint = bg, modifier = Modifier.size(54.dp)) }
+                ) {
+                    if (season != null) androidx.compose.foundation.Canvas(Modifier.size(80.dp)) {
+                        drawSeasonHero(season, center, size.minDimension * 0.42f)
+                    } else Icon(cat(category).icon, null, tint = bg, modifier = Modifier.size(54.dp))
+                }
             }
 
             Spacer(Modifier.height(32.dp))

@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -77,17 +79,19 @@ fun RitmoApp() {
         2 -> true
         else -> isSystemInDarkTheme()
     }
+    val today = rememberNow().toLocalDate()
+    val season = Season.current(today)
+    val barsDark = season?.colors?.dark ?: dark
     val view = LocalView.current
     SideEffect {
         val w = (view.context as Activity).window
         WindowCompat.getInsetsController(w, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = !barsDark
+            isAppearanceLightNavigationBars = !barsDark
         }
     }
-    val today = rememberNow().toLocalDate()
-    val season = Season.current(today)
     RitmoTheme(dark, Repo.settings.accent, season) {
+      CompositionLocalProvider(LocalSeasonTop provides if (season != null) 46.dp else 0.dp) {
         val c = LocalR.current
         var tab by rememberSaveable { mutableStateOf(Tab.Hoy) }
         var editing by remember { mutableStateOf<Alarm?>(null) }
@@ -97,6 +101,7 @@ fun RitmoApp() {
         val openDate: (SpecialDate?) -> Unit = { dateEdit = it to null }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
+            if (season != null) SeasonBackdrop(season)
             when (tab) {
                 Tab.Hoy -> HomeScreen(
                     season = season, onCelebrate = { burst++ },
@@ -117,7 +122,7 @@ fun RitmoApp() {
             if (season != null) FestiveLayer(season, burst)
             FloatingNav(
                 tab, onTab = { tab = it }, onAdd = { editing = Alarm.new() },
-                Modifier.align(Alignment.BottomCenter),
+                Modifier.align(Alignment.BottomCenter), season,
             )
             AnimatedVisibility(
                 visible = editing != null,
@@ -135,13 +140,14 @@ fun RitmoApp() {
         dateEdit?.let { (d, preset) -> DateEditorDialog(d, preset, onClose = { dateEdit = null }) }
         BackHandler(enabled = editing != null) { editing = null }
         BackHandler(enabled = editing == null && tab != Tab.Hoy) { tab = Tab.Hoy }
+      }
     }
 }
 
 // ---------- Navegación flotante ----------
 
 @Composable
-fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier, season: Season? = null) {
     val c = LocalR.current
     Box(modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
         Row(
@@ -151,6 +157,7 @@ fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Mod
                 .shadow(18.dp, RoundedCornerShape(26.dp), spotColor = Color(0x331C1B22))
                 .clip(RoundedCornerShape(26.dp))
                 .background(c.card)
+                .drawBehind { if (season != null) drawNavStripe(season) }
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
@@ -161,18 +168,36 @@ fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, onAdd: () -> Unit, modifier: Mod
             NavItem(Ic.music, "Sonidos", tab == Tab.Sonidos) { onTab(Tab.Sonidos) }
             NavItem(Ic.sliders, "Ajustes", tab == Tab.Ajustes) { onTab(Tab.Ajustes) }
         }
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-22).dp)
-                .size(58.dp)
-                .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = c.accent)
-                .clip(RoundedCornerShape(20.dp))
-                .background(c.accent)
-                .clickable(onClickLabel = "Nueva alarma") { onAdd() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Ic.plus, "Nueva alarma", tint = Color.White, modifier = Modifier.size(26.dp))
+        if (season == null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-22).dp)
+                    .size(58.dp)
+                    .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = c.accent)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(c.accent)
+                    .clickable(onClickLabel = "Nueva alarma") { onAdd() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Ic.plus, "Nueva alarma", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        } else {
+            val bounce by rememberInfiniteTransition(label = "fab").animateFloat(
+                -2f, 2f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "fab",
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-26 + bounce).dp)
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "Nueva alarma") { onAdd() }
+                    .drawBehind { drawFestiveFab(season) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Ic.plus, "Nueva alarma", tint = Color.White, modifier = Modifier.size(26.dp).offset(y = 3.dp))
+            }
         }
     }
 }
@@ -241,7 +266,7 @@ fun HomeScreen(
     val name = Repo.settings.userName.trim()
 
     Box(Modifier.fillMaxSize()) {
-        Box(
+        if (season == null) Box(
             Modifier.offset(x = 210.dp, y = (-120).dp).size(280.dp).clip(CircleShape).background(c.blob.copy(alpha = 0.8f)),
         )
         LazyColumn(
@@ -252,7 +277,7 @@ fun HomeScreen(
                 val greet = when (now.hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
                 val date = today.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Es)).replaceFirstChar { it.uppercase() }
                 Row(
-                    Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp),
+                    Modifier.statusBarsPadding().padding(top = LocalSeasonTop.current).padding(start = 24.dp, end = 24.dp, top = 28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -273,7 +298,7 @@ fun HomeScreen(
             if (season != null) item {
                 FestiveBanner(season, today, onCelebrate, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp))
             }
-            item { HeroCard(todayStats, next, now) }
+            item { HeroCard(todayStats, next, now, season) }
             item { UpcomingDatesRow(today, onOpen = onOpenDate, onSeeAll = onSeeDates) }
             item {
                 Row(
@@ -338,7 +363,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroCard(stats: DayStats, next: Pair<Alarm, LocalDateTime>?, now: LocalDateTime) {
+private fun HeroCard(stats: DayStats, next: Pair<Alarm, LocalDateTime>?, now: LocalDateTime, season: Season? = null) {
     val c = LocalR.current
     val p by androidx.compose.animation.core.animateFloatAsState(stats.ratio, label = "anillo")
     Row(
@@ -347,7 +372,14 @@ private fun HeroCard(stats: DayStats, next: Pair<Alarm, LocalDateTime>?, now: Lo
             .fillMaxWidth()
             .shadow(20.dp, RoundedCornerShape(28.dp), spotColor = Color(0x551C1B22))
             .clip(RoundedCornerShape(28.dp))
-            .background(c.hero)
+            .then(
+                if (season != null) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(season.gradient))
+                    .drawBehind {
+                        drawCircle(Color.White.copy(alpha = 0.06f), size.height * 0.8f, Offset(size.width * 0.98f, size.height * 0.1f))
+                        drawSeasonHero(season, Offset(size.width - 34.dp.toPx(), size.height - 30.dp.toPx()), 22.dp.toPx())
+                    }
+                else Modifier.background(c.hero),
+            )
             .padding(22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -479,7 +511,7 @@ fun RoutinesScreen(onEdit: (Alarm) -> Unit, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
         item {
             Row(
-                Modifier.statusBarsPadding().padding(start = 20.dp, end = 24.dp, top = 20.dp, bottom = 18.dp),
+                Modifier.statusBarsPadding().padding(top = LocalSeasonTop.current).padding(start = 20.dp, end = 24.dp, top = 20.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconSquare(Ic.back, "Volver", onBack)

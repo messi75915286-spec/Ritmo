@@ -61,7 +61,7 @@ fun SoundsScreen() {
         Box(Modifier.offset(x = (-120).dp, y = (-100).dp).size(300.dp).clip(CircleShape)
             .background(if (c.dark) Color(0xFF2A1C1A) else Color(0xFFFFE9DF)))
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = LocalSeasonTop.current)
                 .padding(horizontal = 20.dp).padding(bottom = 130.dp),
         ) {
             Column(Modifier.padding(start = 4.dp, top = 28.dp)) {
@@ -203,7 +203,7 @@ fun SettingsScreen(onTutorial: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = LocalSeasonTop.current)
             .padding(horizontal = 20.dp).padding(bottom = 130.dp),
     ) {
         T("Ajustes", 30, FontWeight.ExtraBold, spacing = -0.03f, modifier = Modifier.padding(start = 4.dp, top = 28.dp))
@@ -365,7 +365,7 @@ fun SettingsScreen(onTutorial: () -> Unit) {
             }
         }
 
-        T("Ritmo 1.2", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
+        T("Ritmo 1.3", 12, color = c.muted, modifier = Modifier.padding(top = 26.dp).fillMaxWidth(),
             align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

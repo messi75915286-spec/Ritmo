@@ -127,7 +127,7 @@ fun DatesScreen(onOpen: (SpecialDate?) -> Unit, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
         item {
             Row(
-                Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
+                Modifier.statusBarsPadding().padding(top = LocalSeasonTop.current).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconSquare(Ic.back, "Volver", onBack)
